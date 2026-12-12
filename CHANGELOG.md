@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Historic dates**: Lunar phases, lunar apsides and seasonal events now use the same proleptic Gregorian calendar as date inputs before October 1582, including astronomical year zero. This corrects the civil date conversion, not the accuracy of the underlying ancient ephemerides.
 - **Security maintenance**: Require `serde_json` 1.0.157 or newer in the 1.x series and update the lockfile for RUSTSEC-2026-0649, RUSTSEC-2026-0650, and RUSTSEC-2026-0659. No feature or MSRV changes.
 - **CI**: Refresh both CodeQL action pins to v4.39.6 and the Rust toolchain action to the current stable commit across all workflows. Permissions and allowed actions are unchanged.
 - **Security maintenance**: Update locked `url` 2.5.8 → 2.5.9 for RUSTSEC-2026-0592 and refresh both CodeQL SHA pins to verified v4.39.5 (`915412f`), restoring the live drift check with the CodeQL 2.27.6 bundle. Dependency constraints, features, MSRV, workflow permissions, and action allowlists are unchanged.
