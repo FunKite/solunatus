@@ -7,6 +7,7 @@ Actions expression engine, and they do not exercise Claude or any credentials.
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -124,6 +125,17 @@ esac
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(output, "")
+
+    def test_review_does_not_opt_into_automatic_tool_approval(self):
+        review = (ROOT / ".github/workflows/claude-review.yml").read_text()
+        block = re.search(r"(?m)^          claude_args: \|\n((?:^            .*\n)+)", review)
+        self.assertIsNotNone(block)
+        args = shlex.split(block.group(1))
+        modes = [arg for arg in args if arg.split("=")[0] == "--permission-mode"]
+        self.assertEqual(modes, ["--permission-mode"])
+        self.assertEqual(args[args.index("--permission-mode") + 1], "default")
+        self.assertNotIn("--dangerously-skip-permissions", args)
+        self.assertNotIn("--allow-dangerously-skip-permissions", args)
 
     def test_fork_job_and_shared_bot_comment_trust_are_absent(self):
         self.assertNotIn("\n  fork-review:", WORKFLOW)

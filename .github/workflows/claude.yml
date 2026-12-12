@@ -141,7 +141,7 @@ jobs:
         with:
           components: clippy, rustfmt
 
-      # anthropics/claude-code-action v1.0.270
+      # anthropics/claude-code-action v1.0.296
       - name: Run Claude
         uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f
         with:
