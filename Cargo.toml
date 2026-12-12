@@ -55,7 +55,7 @@ chrono-tz = "0.10"
 
 # JSON serialization
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+serde_json = "1.0.157"
 
 # Astronomical calculations - we'll implement custom algorithms
 # based on NOAA and Meeus for maximum accuracy
