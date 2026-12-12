@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Clock checks**: Changing a custom NTP port now triggers a fresh query, rather than reusing another port's result or cached failure. A bare hostname and its default port 123 still share a cache entry.
+
 ### Changed
 - **Security maintenance**: Require `serde_json` 1.0.157 or newer in the 1.x series and update the lockfile for RUSTSEC-2026-0649, RUSTSEC-2026-0650, and RUSTSEC-2026-0659. No feature or MSRV changes.
 - **CI**: Refresh both CodeQL action pins to v4.39.6 and the Rust toolchain action to the current stable commit across all workflows. Permissions and allowed actions are unchanged.

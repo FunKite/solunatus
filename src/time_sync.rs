@@ -158,7 +158,7 @@ pub fn check_time_sync_with_servers(custom_server: Option<&str>) -> TimeSyncInfo
                 let cache = TimeSyncCache {
                     timestamp: Utc::now(),
                     source: server_addr,
-                    requested: Some(strip_port(target_server).to_string()),
+                    requested: Some(endpoint_key(target_server).to_string()),
                     delta_micros: Some(micros),
                     error: None,
                 };
@@ -176,7 +176,7 @@ pub fn check_time_sync_with_servers(custom_server: Option<&str>) -> TimeSyncInfo
             let cache = TimeSyncCache {
                 timestamp: Utc::now(),
                 source: target_server.to_string(),
-                requested: Some(strip_port(target_server).to_string()),
+                requested: Some(endpoint_key(target_server).to_string()),
                 delta_micros: None,
                 error: Some(error.clone()),
             };
@@ -217,9 +217,14 @@ fn cached_info(cache: &TimeSyncCache, target: &str, now: DateTime<Utc>) -> Optio
     })
 }
 
-/// Host part of a `host[:port]` server address.
-fn strip_port(server: &str) -> &str {
-    server.split(':').next().unwrap_or(server)
+/// Only the default NTP port is interchangeable with an omitted port.
+/// Preserve a custom port and never split the address inside an IPv6 literal.
+fn endpoint_key(server: &str) -> &str {
+    let server = server.trim();
+    server
+        .strip_suffix(":123")
+        .filter(|host| !host.contains(':') || host.ends_with(']'))
+        .unwrap_or(server)
 }
 
 /// Whether a cache entry answers a query for `target_server`.
@@ -229,14 +234,14 @@ fn strip_port(server: &str) -> &str {
 /// throttles the next query instead of re-querying on every run.
 fn cache_matches_target(cache: &TimeSyncCache, target_server: &str) -> bool {
     let keyed_on = cache.requested.as_deref().unwrap_or(&cache.source);
-    strip_port(keyed_on) == strip_port(target_server)
+    endpoint_key(keyed_on) == endpoint_key(target_server)
 }
 
 /// Display label for a server address, matching fresh (uncached) results.
 fn display_label(server: &str) -> String {
     TIME_SERVERS
         .iter()
-        .find(|(addr, _)| strip_port(addr) == strip_port(server))
+        .find(|(addr, _)| endpoint_key(addr) == endpoint_key(server))
         .map_or_else(|| server.to_string(), |(_, label)| (*label).to_string())
 }
 
@@ -363,7 +368,7 @@ fn fetch_delta(custom_server: Option<&str>) -> anyhow::Result<(ChronoDuration, S
                 let system_time = Utc::now();
                 let delta = system_time.signed_duration_since(server_time);
                 // Extract server address without port for cache tracking
-                let server_addr = server.split(':').next().unwrap_or(server).to_string();
+                let server_addr = endpoint_key(server).to_string();
                 return Ok((delta, (*label).to_string(), server_addr));
             }
             Err(err) => {
@@ -655,6 +660,39 @@ mod tests {
         assert!(cache_matches_target(&entry, "ntp.example.org:123"));
         assert!(!cache_matches_target(&entry, "other.example.org"));
         assert!(!cache_matches_target(&entry, TIME_SERVERS[0].0));
+    }
+
+    #[test]
+    fn cache_keys_preserve_nonstandard_ports_for_success_and_failure() {
+        let key = endpoint_key(" ntp.example.org:8123 ");
+        assert_eq!(key, "ntp.example.org:8123");
+        let mut entry = cache("pool.ntp.org", Some(key));
+        for failed in [false, true] {
+            if failed {
+                entry.delta_micros = None;
+                entry.error = Some("timeout".into());
+            }
+            let now = entry.timestamp + ChronoDuration::seconds(1);
+            assert!(cached_info(&entry, "ntp.example.org:8123", now).is_some());
+            for target in [
+                "ntp.example.org",
+                "ntp.example.org:123",
+                "ntp.example.org:8124",
+            ] {
+                assert!(cached_info(&entry, target, now).is_none(), "{target}");
+            }
+        }
+    }
+
+    #[test]
+    fn default_port_only_is_optional() {
+        assert_eq!(endpoint_key(" time.google.com:123 "), "time.google.com");
+        assert_eq!(endpoint_key("[::1]:123"), "[::1]");
+        assert_eq!(endpoint_key("2001:db8::123"), "2001:db8::123");
+        assert_eq!(
+            display_label("time.google.com:8123"),
+            "time.google.com:8123"
+        );
     }
 
     #[test]
