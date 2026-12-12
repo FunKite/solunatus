@@ -583,46 +583,16 @@ fn lunar_phase_datetime(k: f64, phase_type: LunarPhaseType) -> Option<DateTime<c
     super::time_scales::tt_jde_to_datetime(jde, year)
 }
 
-/// Convert Julian Day to DateTime
-///
-/// Returns `None` if the resulting date is invalid (extremely rare edge case).
+/// Invert `julian_day` on chrono's proleptic Gregorian calendar, retaining
+/// whole seconds. Switching to Julian civil dates before October 1582 would
+/// silently move historic events by days when read back as Gregorian.
 pub(crate) fn jd_to_datetime(jd: f64) -> Option<DateTime<chrono::Utc>> {
-    use chrono::Utc;
-
-    let jd0 = jd + 0.5;
-    let z = jd0.floor() as i64;
-    let f = jd0 - z as f64;
-
-    let a = if z < 2299161 {
-        z
-    } else {
-        let alpha = ((z as f64 - 1867216.25) / 36524.25).floor() as i64;
-        z + 1 + alpha - (alpha / 4)
-    };
-
-    let b = a + 1524;
-    let c = ((b as f64 - 122.1) / 365.25).floor() as i64;
-    let d = (365.25 * c as f64).floor() as i64;
-    let e = ((b - d) as f64 / 30.6001).floor() as i64;
-
-    let day = b - d - (30.6001 * e as f64).floor() as i64;
-    let month = if e < 14 { e - 1 } else { e - 13 };
-    let year = if month > 2 { c - 4716 } else { c - 4715 };
-
-    let day_fraction = f;
-    let hours = (day_fraction * 24.0).floor();
-    let minutes = ((day_fraction * 24.0 - hours) * 60.0).floor();
-    let seconds = (((day_fraction * 24.0 - hours) * 60.0 - minutes) * 60.0).floor();
-
-    Utc.with_ymd_and_hms(
-        year as i32,
-        month as u32,
-        day as u32,
-        hours as u32,
-        minutes as u32,
-        seconds as u32,
-    )
-    .single()
+    const UNIX_EPOCH_JD: f64 = 2_440_587.5;
+    if !jd.is_finite() {
+        return None;
+    }
+    let seconds = ((jd - UNIX_EPOCH_JD) * 86_400.0).floor();
+    DateTime::from_timestamp(seconds as i64, 0)
 }
 
 pub(crate) fn resolve_local_datetime<T: TimeZone>(
@@ -1321,5 +1291,42 @@ mod tests {
         let jan = Utc.with_ymd_and_hms(2026, 1, 2, 0, 0, 0).unwrap();
         let age = lunar_age_days(&jan);
         assert!((12.0..14.5).contains(&age), "age {age}");
+    }
+
+    #[test]
+    fn invalid_julian_days_are_rejected() {
+        for jd in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::MAX,
+            f64::MIN,
+        ] {
+            assert!(jd_to_datetime(jd).is_none());
+        }
+    }
+
+    #[test]
+    fn julian_day_round_trip_keeps_proleptic_gregorian_dates() {
+        for (year, month, day) in [
+            (-999, 1, 1),
+            (-44, 3, 15),
+            (0, 2, 29),
+            (1000, 1, 1),
+            (1500, 3, 15),
+            (1582, 10, 4),
+            (1582, 10, 14),
+            (1582, 10, 15),
+            (1970, 1, 1),
+            (2000, 2, 29),
+            (3000, 12, 31),
+        ] {
+            // Exact fractions of a day keep this a test of the calendar,
+            // independent of sub-second floating point precision.
+            for hour in [0, 6, 12, 18] {
+                let original = Utc.with_ymd_and_hms(year, month, day, hour, 0, 0).unwrap();
+                assert_eq!(jd_to_datetime(julian_day(&original)), Some(original));
+            }
+        }
     }
 }
