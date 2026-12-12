@@ -67,7 +67,6 @@ const USNO_CONTEXT_FETCH_POLICY: UsnoFetchPolicy = UsnoFetchPolicy {
 
 #[derive(Debug, Deserialize)]
 struct UsnoResponse {
-    #[allow(dead_code)]
     apiversion: String,
     properties: UsnoProperties,
 }
@@ -186,7 +185,7 @@ fn fetch_usno_data_with_policy(
     location: &Location,
     date: &DateTime<Tz>,
     policy: UsnoFetchPolicy,
-) -> Result<UsnoData> {
+) -> Result<UsnoResponse> {
     let date_str = date.format("%Y-%m-%d").to_string();
     let coords = format!(
         "{:.5},{:.5}",
@@ -226,7 +225,7 @@ fn fetch_usno_data_with_policy(
                     .json()
                     .context("Failed to parse USNO JSON response")?;
 
-                return Ok(usno_response.properties.data);
+                return Ok(usno_response);
             }
             Err(err) => {
                 if attempt < policy.attempts
@@ -247,11 +246,11 @@ fn fetch_usno_data_with_policy(
         .context("Failed to fetch USNO data from USNO API")
 }
 
-fn fetch_primary_usno_data(location: &Location, date: &DateTime<Tz>) -> Result<UsnoData> {
+fn fetch_primary_usno_data(location: &Location, date: &DateTime<Tz>) -> Result<UsnoResponse> {
     fetch_usno_data_with_policy(location, date, USNO_PRIMARY_FETCH_POLICY)
 }
 
-fn fetch_context_usno_data(location: &Location, date: &DateTime<Tz>) -> Result<UsnoData> {
+fn fetch_context_usno_data(location: &Location, date: &DateTime<Tz>) -> Result<UsnoResponse> {
     fetch_usno_data_with_policy(location, date, USNO_CONTEXT_FETCH_POLICY)
 }
 
@@ -352,121 +351,100 @@ pub fn generate_validation_report(
     city_name: Option<String>,
     date: &DateTime<Tz>,
 ) -> Result<ValidationReport> {
-    // Calculate our own events within ±13 hours
-    let events_list =
-        events::collect_events_within_window(location, date, ChronoDuration::hours(13));
+    let local = date.with_timezone(timezone);
+    let day = local.date_naive();
+    let noon = timezone
+        .from_local_datetime(&day.and_hms_opt(12, 0, 0).context("Invalid local noon")?)
+        .earliest()
+        .unwrap_or(local);
+    // Cover the civil day even when validation runs before sunrise or late
+    // at night. Extra hours cover DST and matches close to midnight.
+    let local_events =
+        events::collect_events_within_window(location, &noon, ChronoDuration::hours(16));
+    let primary =
+        fetch_primary_usno_data(location, &local).context("Failed to fetch USNO reference data")?;
+    let mut usno_events = HashMap::new();
+    insert_usno_events(&mut usno_events, &primary.properties.data, timezone)?;
 
-    // Build a map of our events for easy lookup, keeping the event closest to reference time
-    let mut astrotimes_events: HashMap<String, DateTime<Tz>> = HashMap::new();
-    for (dt, name) in events_list {
-        let normalized = name
-            .trim_start_matches(|c: char| !c.is_ascii_alphabetic())
-            .to_string();
-
-        if let Some(&existing_dt) = astrotimes_events.get(&normalized) {
-            let delta_existing = existing_dt.signed_duration_since(*date).num_seconds().abs();
-            let delta_new = dt.signed_duration_since(*date).num_seconds().abs();
-            if delta_new < delta_existing {
-                astrotimes_events.insert(normalized, dt);
-            }
-        } else {
-            astrotimes_events.insert(normalized, dt);
-        }
-    }
-
-    // Fetch the primary day with bounded retries, then reuse it for both metadata and
-    // same-day event matching. Surrounding days are best-effort only.
-    let mut usno_events: HashMap<(NaiveDate, String), DateTime<Tz>> = HashMap::new();
-    let usno_data =
-        fetch_primary_usno_data(location, date).context("Failed to fetch USNO reference data")?;
-    insert_usno_events(&mut usno_events, &usno_data, timezone)?;
-
-    for day_offset in [-1, 1] {
-        let fetch_date = *date + ChronoDuration::days(day_offset);
-
-        if let Ok(context_usno_data) = fetch_context_usno_data(location, &fetch_date) {
-            insert_usno_events(&mut usno_events, &context_usno_data, timezone)?;
-        }
-    }
-
-    let mut results = Vec::new();
-
-    // Compare each astrotimes event with USNO data
-    // Strategy: For each astrotimes event, find the USNO event with the same name
-    // that occurs within ±2 hours. This handles timezone conversions where events
-    // may shift dates (e.g., sunset in UTC might be on a different day than in local time).
-    for (event_name, at_dt) in &astrotimes_events {
-        // Skip nautical and astronomical twilight events (USNO doesn't provide them)
-        if !should_include_in_report(event_name) {
+    // The API returns UTC days. Shift the calendar date rather than adding
+    // 24 hours, which can repeat or skip a date at a DST boundary.
+    for neighbor in [day.pred_opt(), day.succ_opt()].into_iter().flatten() {
+        let Some(utc_noon) = neighbor.and_hms_opt(12, 0, 0) else {
             continue;
-        }
-
-        // Find matching USNO event within ±2 hours
-        // This window handles timezone-induced date shifts while ensuring we don't
-        // accidentally match the wrong occurrence of a recurring event
-        let mut matching_usno: Option<DateTime<Tz>> = None;
-        let max_window = ChronoDuration::hours(2);
-
-        for ((_, usno_event_name), usno_dt) in &usno_events {
-            if usno_event_name == event_name {
-                let time_diff = (*at_dt - *usno_dt).abs();
-
-                // Only accept matches within ±2 hours (should be same event)
-                if time_diff <= max_window {
-                    // If we already found a match, keep the closer one
-                    if let Some(existing_usno) = matching_usno {
-                        let existing_diff = (*at_dt - existing_usno).abs();
-                        if time_diff < existing_diff {
-                            matching_usno = Some(*usno_dt);
-                        }
-                    } else {
-                        matching_usno = Some(*usno_dt);
-                    }
-                }
-            }
-        }
-
-        if let Some(usno_dt) = matching_usno {
-            let duration = at_dt.signed_duration_since(usno_dt);
-            let diff_minutes = duration.num_minutes();
-
-            results.push(ValidationResult {
-                event_name: event_name.clone(),
-                astrotimes_value: Some(at_dt.format("%H:%M:%S").to_string()),
-                usno_value: Some(usno_dt.format("%H:%M").to_string()),
-                difference_minutes: Some(diff_minutes),
-                status: ValidationStatus::from_difference(Some(diff_minutes)),
-                _datetime: Some(*at_dt),
-            });
-        } else {
-            // No matching USNO event found within ±2 hours
-            results.push(ValidationResult {
-                event_name: event_name.clone(),
-                astrotimes_value: Some(at_dt.format("%H:%M:%S").to_string()),
-                usno_value: None,
-                difference_minutes: None,
-                status: ValidationStatus::Missing,
-                _datetime: Some(*at_dt),
-            });
+        };
+        let fetch_date = chrono_tz::UTC.from_utc_datetime(&utc_noon);
+        if let Ok(context) = fetch_context_usno_data(location, &fetch_date) {
+            insert_usno_events(&mut usno_events, &context.properties.data, timezone)?;
         }
     }
-
-    // Sort results chronologically to match watch mode event ordering
-    results.sort_by_key(|r| r._datetime);
 
     Ok(ValidationReport {
         location: *location,
         timezone: *timezone,
         city_name,
-        date: *date,
+        date: local,
         version: env!("CARGO_PKG_VERSION").to_string(),
-        usno_apiversion: usno_data
-            .sundata
-            .first()
-            .map(|_| "4.0.1".to_string())
-            .unwrap_or_else(|| "unknown".to_string()),
-        results,
+        usno_apiversion: primary.apiversion,
+        results: compare_events(day, local_events, usno_events),
     })
+}
+
+/// Pair each observation at most once. A match can straddle midnight, but
+/// unmatched events from adjacent context days do not belong in the report.
+fn compare_events(
+    day: NaiveDate,
+    local_events: Vec<(DateTime<Tz>, &'static str)>,
+    mut reference: HashMap<(NaiveDate, String), DateTime<Tz>>,
+) -> Vec<ValidationResult> {
+    let mut results = Vec::new();
+    for (local_time, label) in local_events {
+        let name = label.trim_start_matches(|c: char| !c.is_ascii_alphabetic());
+        if !should_include_in_report(name) {
+            continue;
+        }
+        let closest = reference
+            .iter()
+            .filter(|((_, event), time)| {
+                event == name && (local_time - **time).abs() <= ChronoDuration::hours(2)
+            })
+            .min_by_key(|(_, time)| (local_time - **time).abs())
+            .map(|(key, _)| key.clone());
+        let matched = closest.and_then(|key| reference.remove(&key));
+        // A cross-midnight pair belongs to the reference day only.
+        if matched.unwrap_or(local_time).date_naive() != day {
+            continue;
+        }
+        let difference_minutes = matched.map(|t| (local_time - t).num_minutes());
+        results.push(ValidationResult {
+            event_name: name.to_string(),
+            astrotimes_value: Some(local_time.format("%H:%M:%S").to_string()),
+            usno_value: matched.map(|t| t.format("%H:%M").to_string()),
+            difference_minutes,
+            status: ValidationStatus::from_difference(difference_minutes),
+            _datetime: Some(local_time),
+        });
+    }
+
+    // Iterating only over calculated events hides cases where an expected
+    // rise or set is entirely absent, producing a misleading pass count.
+    for ((_, event_name), time) in reference {
+        if time.date_naive() == day && should_include_in_report(&event_name) {
+            results.push(ValidationResult {
+                event_name,
+                astrotimes_value: None,
+                usno_value: Some(time.format("%H:%M").to_string()),
+                difference_minutes: None,
+                status: ValidationStatus::Missing,
+                _datetime: Some(time),
+            });
+        }
+    }
+    results.sort_by(|a, b| {
+        a._datetime
+            .cmp(&b._datetime)
+            .then_with(|| a.event_name.cmp(&b.event_name))
+    });
+    results
 }
 
 /// Escape text for safe inclusion in HTML so that externally-sourced values
@@ -583,7 +561,7 @@ pub fn generate_html_report(report: &ValidationReport) -> String {
     html.push_str("<h2>Summary</h2>\n");
     html.push_str("<div class=\"summary-grid\">\n");
     html.push_str(&format!("<div class=\"summary-item pass\"><div style=\"font-size: 32px;\">{}</div><div>Pass (0-7 min)</div></div>\n", pass_count));
-    html.push_str(&format!("<div class=\"summary-item warning\"><div style=\"font-size: 32px;\">{}</div><div>Caution (7-10 min)</div></div>\n", warning_count));
+    html.push_str(&format!("<div class=\"summary-item warning\"><div style=\"font-size: 32px;\">{}</div><div>Caution (8-10 min)</div></div>\n", warning_count));
     html.push_str(&format!("<div class=\"summary-item fail\"><div style=\"font-size: 32px;\">{}</div><div>Fail (>10 min)</div></div>\n", fail_count));
     html.push_str(&format!("<div class=\"summary-item missing\"><div style=\"font-size: 32px;\">{}</div><div>Missing</div></div>\n", missing_count));
     html.push_str("</div>\n");
@@ -598,7 +576,7 @@ pub fn generate_html_report(report: &ValidationReport) -> String {
     html.push_str("• Solunatus calculates times with <strong>second-level precision</strong> (HH:MM:SS)<br>\n");
     html.push_str("• All USNO times below have been converted from UTC to your local timezone for comparison<br>\n");
     html.push_str("• Differences within 0-7 minutes are considered a PASS<br>\n");
-    html.push_str("• Differences of 7-10 minutes are flagged as CAUTION<br>\n");
+    html.push_str("• Differences of 8-10 minutes are flagged as CAUTION<br>\n");
     html.push_str("• Differences over 10 minutes are considered a FAIL\n");
     html.push_str("</p>\n");
     html.push_str("</div>\n");
@@ -690,6 +668,68 @@ mod tests {
         Duration::from_secs(
             policy.timeout.as_secs() * attempts + policy.retry_delay.as_secs() * retries,
         )
+    }
+
+    #[test]
+    fn missing_events_on_either_side_are_not_silently_dropped() {
+        use chrono::TimeZone;
+        let noon = chrono_tz::UTC
+            .with_ymd_and_hms(2026, 12, 12, 12, 0, 0)
+            .unwrap();
+        let day = noon.date_naive();
+        let next = noon + chrono::Duration::days(1);
+        let results = super::compare_events(
+            day,
+            vec![
+                (noon, "☀️ Sunrise"),
+                (noon, "🌌 Dark win start"),
+                (next, "Sunset"),
+            ],
+            [
+                ((day, "Moonset".to_string()), noon),
+                ((next.date_naive(), "Sunrise".to_string()), next),
+            ]
+            .into(),
+        );
+        assert_eq!(results.len(), 2);
+        assert!(
+            results
+                .iter()
+                .all(|r| r.status == super::ValidationStatus::Missing)
+        );
+        assert!(results[0].astrotimes_value.is_none());
+        assert!(results[1].usno_value.is_none());
+    }
+
+    #[test]
+    fn match_once_across_midnight_and_ignore_context_only_events() {
+        use chrono::TimeZone;
+        let start = chrono_tz::America::New_York
+            .with_ymd_and_hms(2026, 11, 1, 0, 0, 0)
+            .unwrap();
+        let day = start.date_naive();
+        let prev = start - chrono::Duration::minutes(1);
+        let results = super::compare_events(
+            day,
+            vec![
+                (prev, "Moonrise"),
+                (start + chrono::Duration::hours(3), "Moonrise"),
+            ],
+            [((day, "Moonrise".to_string()), start)].into(),
+        );
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].difference_minutes, Some(-1));
+        assert_eq!(results[0].usno_value.as_deref(), Some("00:00"));
+        assert!(
+            super::compare_events(
+                prev.date_naive(),
+                vec![(prev, "Moonrise")],
+                [((day, "Moonrise".to_string()), start)].into(),
+            )
+            .is_empty()
+        );
+        assert_eq!(results[0].status, super::ValidationStatus::Pass);
+        assert_eq!(results[1].status, super::ValidationStatus::Missing);
     }
 
     #[test]
