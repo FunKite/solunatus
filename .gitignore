@@ -24,7 +24,8 @@ dist/*SHA256SUMS.txt
 .env
 
 # Local development files and notes
-# CLAUDE.md and AGENTS.md are shared agent instructions and are committed.
+# Keep local agent configuration private; AGENTS.md is the shared guide.
+CLAUDE.md
 CLAUDE.local.md
 .claude/
 .codex/

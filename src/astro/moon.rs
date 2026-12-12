@@ -293,8 +293,10 @@ pub fn lunar_position<T: TimeZone>(location: &Location, dt: &DateTime<T>) -> Lun
     let lat_rad = location.latitude.value() * DEG_TO_RAD;
     let ha_rad = ha * DEG_TO_RAD;
 
-    let sin_alt = lat_rad.sin() * delta.sin() + lat_rad.cos() * delta.cos() * ha_rad.cos();
-    let altitude_geocentric = sin_alt.asin() * RAD_TO_DEG;
+    // In the spherical Earth model, parallax acts along the vertical
+    // circle. Calculate the bearing before correcting the altitude.
+    let (altitude_geocentric, azimuth) =
+        super::coordinates::horizontal_coordinates(lat_rad, delta, ha_rad);
 
     // Apply topocentric parallax correction for the moon
     // Horizontal parallax: HP = arcsin(Earth radius / moon distance)
@@ -306,17 +308,6 @@ pub fn lunar_position<T: TimeZone>(location: &Location, dt: &DateTime<T>) -> Lun
     let altitude_geocentric_rad = altitude_geocentric * DEG_TO_RAD;
     let parallax_correction = horizontal_parallax * altitude_geocentric_rad.cos();
     let altitude = altitude_geocentric - (parallax_correction * RAD_TO_DEG);
-
-    // Calculate azimuth using atan2 for numerical stability
-    let altitude_rad = altitude * DEG_TO_RAD;
-    let cos_az =
-        (delta.sin() - lat_rad.sin() * altitude_rad.sin()) / (lat_rad.cos() * altitude_rad.cos());
-    let sin_az = -ha_rad.sin() * delta.cos() / altitude_rad.cos();
-
-    let mut azimuth = sin_az.atan2(cos_az) * RAD_TO_DEG;
-    if azimuth < 0.0 {
-        azimuth += 360.0;
-    }
 
     // Calculate phase angle and illumination
     let (phase_angle, illumination) = calculate_phase_illumination(dt);
@@ -592,46 +583,16 @@ fn lunar_phase_datetime(k: f64, phase_type: LunarPhaseType) -> Option<DateTime<c
     super::time_scales::tt_jde_to_datetime(jde, year)
 }
 
-/// Convert Julian Day to DateTime
-///
-/// Returns `None` if the resulting date is invalid (extremely rare edge case).
+/// Invert `julian_day` on chrono's proleptic Gregorian calendar, retaining
+/// whole seconds. Switching to Julian civil dates before October 1582 would
+/// silently move historic events by days when read back as Gregorian.
 pub(crate) fn jd_to_datetime(jd: f64) -> Option<DateTime<chrono::Utc>> {
-    use chrono::Utc;
-
-    let jd0 = jd + 0.5;
-    let z = jd0.floor() as i64;
-    let f = jd0 - z as f64;
-
-    let a = if z < 2299161 {
-        z
-    } else {
-        let alpha = ((z as f64 - 1867216.25) / 36524.25).floor() as i64;
-        z + 1 + alpha - (alpha / 4)
-    };
-
-    let b = a + 1524;
-    let c = ((b as f64 - 122.1) / 365.25).floor() as i64;
-    let d = (365.25 * c as f64).floor() as i64;
-    let e = ((b - d) as f64 / 30.6001).floor() as i64;
-
-    let day = b - d - (30.6001 * e as f64).floor() as i64;
-    let month = if e < 14 { e - 1 } else { e - 13 };
-    let year = if month > 2 { c - 4716 } else { c - 4715 };
-
-    let day_fraction = f;
-    let hours = (day_fraction * 24.0).floor();
-    let minutes = ((day_fraction * 24.0 - hours) * 60.0).floor();
-    let seconds = (((day_fraction * 24.0 - hours) * 60.0 - minutes) * 60.0).floor();
-
-    Utc.with_ymd_and_hms(
-        year as i32,
-        month as u32,
-        day as u32,
-        hours as u32,
-        minutes as u32,
-        seconds as u32,
-    )
-    .single()
+    const UNIX_EPOCH_JD: f64 = 2_440_587.5;
+    if !jd.is_finite() {
+        return None;
+    }
+    let seconds = ((jd - UNIX_EPOCH_JD) * 86_400.0).floor();
+    DateTime::from_timestamp(seconds as i64, 0)
 }
 
 pub(crate) fn resolve_local_datetime<T: TimeZone>(
@@ -1079,6 +1040,31 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
+    fn moon_bearing_projects_consistently_at_mid_latitudes() {
+        // At fixed longitude east is independent of latitude. North is a
+        // linear combination of cos(latitude) and sin(latitude). Hence the
+        // sum of north/east at ±45° cancels its sine term.
+        let dt = Utc.with_ymd_and_hms(2026, 9, 18, 20, 0, 0).unwrap();
+        let cot = |lat| {
+            let pos = lunar_position(&Location::new(lat, -71.0).unwrap(), &dt);
+            1.0 / pos.azimuth.to_radians().tan()
+        };
+        assert!((cot(45.0) + cot(-45.0) - std::f64::consts::SQRT_2 * cot(0.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn polar_moon_bearing_tracks_local_meridian() {
+        // At either pole the same sky is seen from each longitude. Only
+        // the reference meridian for the horizontal axes changes.
+        let dt = Utc.with_ymd_and_hms(2026, 9, 18, 20, 0, 0).unwrap();
+        for latitude in [90.0_f64, -90.0] {
+            let bearing = |lon| lunar_position(&Location::new(latitude, lon).unwrap(), &dt).azimuth;
+            let rotation = normalize_degrees_signed(bearing(90.0) - bearing(0.0));
+            assert!((rotation - latitude).abs() < 1e-8, "rotation = {rotation}");
+        }
+    }
+
+    #[test]
     fn apsides_have_physical_distances_and_ordering() {
         let after = Utc.with_ymd_and_hms(2025, 10, 1, 0, 0, 0).unwrap();
         let apsides = next_lunar_apsides(&after);
@@ -1305,5 +1291,42 @@ mod tests {
         let jan = Utc.with_ymd_and_hms(2026, 1, 2, 0, 0, 0).unwrap();
         let age = lunar_age_days(&jan);
         assert!((12.0..14.5).contains(&age), "age {age}");
+    }
+
+    #[test]
+    fn invalid_julian_days_are_rejected() {
+        for jd in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::MAX,
+            f64::MIN,
+        ] {
+            assert!(jd_to_datetime(jd).is_none());
+        }
+    }
+
+    #[test]
+    fn julian_day_round_trip_keeps_proleptic_gregorian_dates() {
+        for (year, month, day) in [
+            (-999, 1, 1),
+            (-44, 3, 15),
+            (0, 2, 29),
+            (1000, 1, 1),
+            (1500, 3, 15),
+            (1582, 10, 4),
+            (1582, 10, 14),
+            (1582, 10, 15),
+            (1970, 1, 1),
+            (2000, 2, 29),
+            (3000, 12, 31),
+        ] {
+            // Exact fractions of a day keep this a test of the calendar,
+            // independent of sub-second floating point precision.
+            for hour in [0, 6, 12, 18] {
+                let original = Utc.with_ymd_and_hms(year, month, day, hour, 0, 0).unwrap();
+                assert_eq!(jd_to_datetime(julian_day(&original)), Some(original));
+            }
+        }
     }
 }
