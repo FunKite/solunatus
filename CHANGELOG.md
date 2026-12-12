@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Clock checks**: Changing a custom NTP port now triggers a fresh query, rather than reusing another port's result or cached failure. A bare hostname and its default port 123 still share a cache entry.
+
 ### Changed
 - **Historic dates**: Lunar phases, lunar apsides and seasonal events now use the same proleptic Gregorian calendar as date inputs before October 1582, including astronomical year zero. This corrects the civil date conversion, not the accuracy of the underlying ancient ephemerides.
 - **Security maintenance**: Require `serde_json` 1.0.157 or newer in the 1.x series and update the lockfile for RUSTSEC-2026-0649, RUSTSEC-2026-0650, and RUSTSEC-2026-0659. No feature or MSRV changes.
