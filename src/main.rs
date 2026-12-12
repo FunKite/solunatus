@@ -61,6 +61,8 @@ fn main() -> Result<()> {
         }
     };
 
+    let persist_settings = should_persist_settings(&args, config_unreadable);
+
     // Check system clock against authoritative source unless disabled by env/config.
     // Observing plans, event queries, and calendars never show the result, so
     // they skip the sync to stay offline and avoid waiting on NTP timeouts.
@@ -269,7 +271,7 @@ fn main() -> Result<()> {
             time_sync_server: time_sync_server.clone(),
             watch_prefs: config.as_ref().map(|cfg| cfg.watch.clone()),
         };
-        run_watch_mode(app_config, !config_unreadable)?;
+        run_watch_mode(app_config, persist_settings)?;
     } else {
         // Single output mode (text)
         #[cfg(feature = "ai-insights")]
@@ -294,7 +296,7 @@ fn main() -> Result<()> {
     }
 
     // Save config if requested
-    if !args.should_watch() && !args.no_save && !config_unreadable {
+    if !args.should_watch() && persist_settings {
         let saved_config = build_saved_config(
             config.as_ref(),
             &location,
@@ -306,6 +308,11 @@ fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Apply the same write policy to interactive and one-shot settings.
+fn should_persist_settings(args: &cli::Args, config_unreadable: bool) -> bool {
+    !args.no_save && !config_unreadable
 }
 
 /// Compute the requested event's time on a given day (`None` if it doesn't occur).
@@ -1219,6 +1226,23 @@ mod tests {
                     found - reference <= Duration::hours(24) + Duration::minutes(5),
                     "{event:?} from {reference}: {found}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn no_save_and_unreadable_configs_block_writes_in_all_modes() {
+        for mode in [None, Some("--watch"), Some("--json"), Some("--no-prompt")] {
+            for disable_saving in [false, true] {
+                let args = cli::Args::try_parse_from(
+                    ["solunatus", "--city", "Boston"]
+                        .into_iter()
+                        .chain(mode)
+                        .chain(disable_saving.then_some("--no-save")),
+                )
+                .unwrap();
+                assert_eq!(should_persist_settings(&args, false), !disable_saving);
+                assert!(!should_persist_settings(&args, true));
             }
         }
     }
