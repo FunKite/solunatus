@@ -5,19 +5,21 @@ Use JSON format for machine-readable output and scripting.
 ## Basic Usage
 
 ```bash
-solunatus --city "New York" --json
+solunatus --city "New York" --no-save --json
 ```
 
 ## Output Structure
 
-JSON output includes:
+The standard one-shot report uses the fields below. `--night --json`,
+`--next … --json` and `--calendar --calendar-format json` have different schemas.
 
-- `location` - Latitude, longitude, city name
-- `datetime` - Current time, timezone, date
-- `events` - Upcoming astronomical events
-- `positions` - Current sun and moon positions
-- `moon` - Moon phase, illumination, distance
-- `lunar_phases` - Monthly phase calendar
+- `location` - Latitude, longitude, timezone and optional city name
+- `datetime` - Local and UTC timestamps, offset and time-sync status
+- `sun.position`, `moon.position` - Altitude, azimuth and other position data
+- `sun.events`, `moon.events` - Named local times; an absent event (such as sunrise during polar night) is `null`
+- `moon.phase` - Phase name, angle and illumination
+- `lunar_phases` - Monthly phase calendar with UTC timestamps
+- `dark_sky_window`, `planets`, `seasons` - Observing window, planets and seasonal events
 
 ## Piping to Other Tools
 
@@ -25,27 +27,27 @@ JSON output includes:
 
 ```bash
 # Get just events
-solunatus --city "Tokyo" --json | jq '.events'
+solunatus --city "Tokyo" --no-save --json | jq '{sun: .sun.events, moon: .moon.events}'
 
 # Get sunrise time
-solunatus --city "Boston" --json | jq '.events[] | select(.event_type=="Sunrise") | .time'
+solunatus --city "Boston" --no-save --json | jq -r '.sun.events.sunrise // "No sunrise"'
 
 # Get moon phase
-solunatus --city "Paris" --json | jq '.moon.phase_name'
+solunatus --city "Paris" --no-save --json | jq -r '.moon.phase.name'
 ```
 
 ### Export to File
 
 ```bash
-solunatus --city "London" --json > london_astronomy.json
+solunatus --city "London" --no-save --json > london_astronomy.json
 ```
 
 ### Use in Shell Scripts
 
 ```bash
 #!/bin/bash
-DATA=$(solunatus --city "Sydney" --json)
-SUNRISE=$(echo $DATA | jq -r '.events[0].time')
+DATA=$(solunatus --city "Sydney" --no-save --json)
+SUNRISE=$(printf '%s\n' "$DATA" | jq -r '.sun.events.sunrise // "No sunrise"')
 echo "Sunrise in Sydney: $SUNRISE"
 ```
 

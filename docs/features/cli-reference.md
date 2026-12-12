@@ -359,19 +359,15 @@ Automatically loaded if no arguments specified.
 ### Cron Job: Daily sunrise reminder
 ```bash
 #!/bin/bash
-SUNRISE=$(solunatus --city "Boston" --no-prompt --json | jq -r '.events[0].time')
+SUNRISE=$(solunatus --city "Boston" --no-prompt --no-save --json | jq -r '.sun.events.sunrise // "No sunrise"')
 echo "Sunrise is at $SUNRISE"
 ```
 
 ### Generate astronomical yearbook
 ```bash
-for month in {01..12}; do
-  solunatus --city "London" --calendar \
-    --calendar-start "2025-$month-01" \
-    --calendar-end "2025-$month-31" \
-    --calendar-format html \
-    --calendar-output "2025_$month.html"
-done
+solunatus --city "London" --no-save --calendar \
+  --calendar-start 2025-01-01 --calendar-end 2025-12-31 \
+  --calendar-format html --calendar-output 2025.html
 ```
 
 ### Watch mode with custom refresh
