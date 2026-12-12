@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Security maintenance**: Refresh the pinned Rust toolchain action to the current stable commit and update locked `quinn-proto`, `quinn-udp`, and `rustix` dependencies to address the November RustSec audit findings.
 - **Event timeline**: Cover each local calendar date in the requested interval, including multi-day spans and daylight-saving transitions. Reuse the same dark-sky test as the next-window forecast and avoid lunar calculations in daylight.
 - **Release**: Pushing a version tag now publishes to crates.io and creates the GitHub release from a workflow, using crates.io Trusted Publishing instead of a stored token. The workflow refuses tags that do not match the `Cargo.toml` version or are not on `main`, and runs a packaging dry run first.
+- **Sky positions**: Compute lunar bearings before the vertical parallax correction, and rotate Sun, Moon and planet positions directly into local coordinates to preserve bearings near the poles. Compass labels now wrap negative angles.
 
 ### Removed
 - **CI**: Retire the Claude review and comment workflows and their routing tests. Rust, security and CodeQL checks still run on pull requests to `main`.

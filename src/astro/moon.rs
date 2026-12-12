@@ -293,8 +293,10 @@ pub fn lunar_position<T: TimeZone>(location: &Location, dt: &DateTime<T>) -> Lun
     let lat_rad = location.latitude.value() * DEG_TO_RAD;
     let ha_rad = ha * DEG_TO_RAD;
 
-    let sin_alt = lat_rad.sin() * delta.sin() + lat_rad.cos() * delta.cos() * ha_rad.cos();
-    let altitude_geocentric = sin_alt.asin() * RAD_TO_DEG;
+    // In the spherical Earth model, parallax acts along the vertical
+    // circle. Calculate the bearing before correcting the altitude.
+    let (altitude_geocentric, azimuth) =
+        super::coordinates::horizontal_coordinates(lat_rad, delta, ha_rad);
 
     // Apply topocentric parallax correction for the moon
     // Horizontal parallax: HP = arcsin(Earth radius / moon distance)
@@ -306,17 +308,6 @@ pub fn lunar_position<T: TimeZone>(location: &Location, dt: &DateTime<T>) -> Lun
     let altitude_geocentric_rad = altitude_geocentric * DEG_TO_RAD;
     let parallax_correction = horizontal_parallax * altitude_geocentric_rad.cos();
     let altitude = altitude_geocentric - (parallax_correction * RAD_TO_DEG);
-
-    // Calculate azimuth using atan2 for numerical stability
-    let altitude_rad = altitude * DEG_TO_RAD;
-    let cos_az =
-        (delta.sin() - lat_rad.sin() * altitude_rad.sin()) / (lat_rad.cos() * altitude_rad.cos());
-    let sin_az = -ha_rad.sin() * delta.cos() / altitude_rad.cos();
-
-    let mut azimuth = sin_az.atan2(cos_az) * RAD_TO_DEG;
-    if azimuth < 0.0 {
-        azimuth += 360.0;
-    }
 
     // Calculate phase angle and illumination
     let (phase_angle, illumination) = calculate_phase_illumination(dt);
@@ -1077,6 +1068,31 @@ mod tests {
     use super::*;
     use chrono::{TimeZone, Utc};
     use std::collections::HashSet;
+
+    #[test]
+    fn moon_bearing_projects_consistently_at_mid_latitudes() {
+        // At fixed longitude east is independent of latitude. North is a
+        // linear combination of cos(latitude) and sin(latitude). Hence the
+        // sum of north/east at ±45° cancels its sine term.
+        let dt = Utc.with_ymd_and_hms(2026, 9, 18, 20, 0, 0).unwrap();
+        let cot = |lat| {
+            let pos = lunar_position(&Location::new(lat, -71.0).unwrap(), &dt);
+            1.0 / pos.azimuth.to_radians().tan()
+        };
+        assert!((cot(45.0) + cot(-45.0) - std::f64::consts::SQRT_2 * cot(0.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn polar_moon_bearing_tracks_local_meridian() {
+        // At either pole the same sky is seen from each longitude. Only
+        // the reference meridian for the horizontal axes changes.
+        let dt = Utc.with_ymd_and_hms(2026, 9, 18, 20, 0, 0).unwrap();
+        for latitude in [90.0_f64, -90.0] {
+            let bearing = |lon| lunar_position(&Location::new(latitude, lon).unwrap(), &dt).azimuth;
+            let rotation = normalize_degrees_signed(bearing(90.0) - bearing(0.0));
+            assert!((rotation - latitude).abs() < 1e-8, "rotation = {rotation}");
+        }
+    }
 
     #[test]
     fn apsides_have_physical_distances_and_ordering() {
