@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Event timeline**: Cover each local calendar date in the requested interval, including multi-day spans and daylight-saving transitions. Reuse the same dark-sky test as the next-window forecast and avoid lunar calculations in daylight.
 - **Release**: Pushing a version tag now publishes to crates.io and creates the GitHub release from a workflow, using crates.io Trusted Publishing instead of a stored token. The workflow refuses tags that do not match the `Cargo.toml` version or are not on `main`, and runs a packaging dry run first.
 
+### Removed
+- **CI**: Retire the Claude review and comment workflows and their routing tests. Rust, security and CodeQL checks still run on pull requests to `main`.
+
 ## [0.8.1] - 2026-11-10
 
 ### Fixed
