@@ -7,13 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Clock checks**: Changing a custom NTP port now triggers a fresh query, rather than reusing another port's result or cached failure. A bare hostname and its default port 123 still share a cache entry.
+
 ### Changed
+- **Historic dates**: Lunar phases, lunar apsides and seasonal events now use the same proleptic Gregorian calendar as date inputs before October 1582, including astronomical year zero. This corrects the civil date conversion, not the accuracy of the underlying ancient ephemerides.
 - **Security maintenance**: Require `serde_json` 1.0.157 or newer in the 1.x series and update the lockfile for RUSTSEC-2026-0649, RUSTSEC-2026-0650, and RUSTSEC-2026-0659. No feature or MSRV changes.
 - **CI**: Refresh both CodeQL action pins to v4.39.6 and the Rust toolchain action to the current stable commit across all workflows. Permissions and allowed actions are unchanged.
 - **Security maintenance**: Update locked `url` 2.5.8 → 2.5.9 for RUSTSEC-2026-0592 and refresh both CodeQL SHA pins to verified v4.39.5 (`915412f`), restoring the live drift check with the CodeQL 2.27.6 bundle. Dependency constraints, features, MSRV, workflow permissions, and action allowlists are unchanged.
 - **Validation**: Compare the selected local day, include missing events on either side, and report the USNO API version returned by the service instead of a hard-coded version.
 - **Security maintenance**: Refresh the pinned Rust toolchain action to the current stable commit and update locked `quinn-proto`, `quinn-udp`, and `rustix` dependencies to address the November RustSec audit findings.
+- **Event timeline**: Cover each local calendar date in the requested interval, including multi-day spans and daylight-saving transitions. Reuse the same dark-sky test as the next-window forecast and avoid lunar calculations in daylight.
 - **Release**: Pushing a version tag now publishes to crates.io and creates the GitHub release from a workflow, using crates.io Trusted Publishing instead of a stored token. The workflow refuses tags that do not match the `Cargo.toml` version or are not on `main`, and runs a packaging dry run first.
+- **Sky positions**: Compute lunar bearings before the vertical parallax correction, and rotate Sun, Moon and planet positions directly into local coordinates to preserve bearings near the poles. Compass labels now wrap negative angles.
+
+### Removed
+- **CI**: Retire the Claude review and comment workflows and their routing tests. Rust, security and CodeQL checks still run on pull requests to `main`.
 
 ## [0.8.1] - 2026-11-10
 
