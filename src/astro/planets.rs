@@ -392,16 +392,7 @@ pub fn planet_position<T: TimeZone>(
     let ha = normalize_degrees_signed(lst - ra) * DEG_TO_RAD;
 
     let phi = location.latitude.value() * DEG_TO_RAD;
-    let sin_alt = phi.sin() * dec.sin() + phi.cos() * dec.cos() * ha.cos();
-    let altitude = sin_alt.asin() * RAD_TO_DEG;
-
-    let altitude_rad = altitude * DEG_TO_RAD;
-    let cos_az = (dec.sin() - phi.sin() * altitude_rad.sin()) / (phi.cos() * altitude_rad.cos());
-    let sin_az = -ha.sin() * dec.cos() / altitude_rad.cos();
-    let mut azimuth = sin_az.atan2(cos_az) * RAD_TO_DEG;
-    if azimuth < 0.0 {
-        azimuth += 360.0;
-    }
+    let (altitude, azimuth) = super::coordinates::horizontal_coordinates(phi, dec, ha);
 
     PlanetPosition {
         altitude,
