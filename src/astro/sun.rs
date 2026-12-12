@@ -465,20 +465,7 @@ pub fn solar_position<T: TimeZone>(location: &Location, dt: &DateTime<T>) -> Sol
     let dec_rad = dec * DEG_TO_RAD;
     let ha_rad = ha * DEG_TO_RAD;
 
-    // Calculate altitude
-    let sin_alt = lat_rad.sin() * dec_rad.sin() + lat_rad.cos() * dec_rad.cos() * ha_rad.cos();
-    let altitude = sin_alt.asin() * RAD_TO_DEG;
-
-    // Calculate azimuth using atan2 for numerical stability
-    let altitude_rad = altitude * DEG_TO_RAD;
-    let cos_az =
-        (dec_rad.sin() - lat_rad.sin() * altitude_rad.sin()) / (lat_rad.cos() * altitude_rad.cos());
-    let sin_az = -ha_rad.sin() * dec_rad.cos() / altitude_rad.cos();
-
-    let mut azimuth = sin_az.atan2(cos_az) * RAD_TO_DEG;
-    if azimuth < 0.0 {
-        azimuth += 360.0;
-    }
+    let (altitude, azimuth) = super::coordinates::horizontal_coordinates(lat_rad, dec_rad, ha_rad);
 
     SolarPosition { altitude, azimuth }
 }

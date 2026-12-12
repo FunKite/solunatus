@@ -314,8 +314,8 @@ pub fn get_lunar_phases_for_month(year: i32, month: u32) -> Result<Vec<LunarPhas
 
 /// Calculate sun and moon data for multiple dates efficiently.
 ///
-/// This function uses parallel processing and SIMD optimizations when available.
-/// Useful for generating calendars or batch processing.
+/// Results preserve the input order. This helper processes dates sequentially;
+/// the optional `parallel` feature applies to calendar generation, not this loop.
 ///
 /// # Examples
 ///

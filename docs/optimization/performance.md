@@ -49,13 +49,13 @@ Default profile:
 ### Apple Silicon (M1/M2/M3)
 
 ```bash
-cargo build --release --profile release-m1-max
+cargo build --profile release-m1-max
 ```
 
-Optimized profile for:
-- M1/M2/M3 architecture
-- NEON SIMD instructions
-- 10-core CPU (8 performance + 2 efficiency)
+This profile adjusts compiler optimization settings. The profile name alone
+does not select a CPU, guarantee vectorization or specify a thread count.
+The `parallel` feature enables concurrent calendar generation; the
+`batch_calculate` library helper processes its input in order, sequentially.
 
 ### Intel x86_64 (AVX2)
 
