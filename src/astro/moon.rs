@@ -1049,43 +1049,6 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn invalid_julian_days_are_rejected() {
-        for jd in [
-            f64::NAN,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::MAX,
-            f64::MIN,
-        ] {
-            assert!(jd_to_datetime(jd).is_none());
-        }
-    }
-
-    #[test]
-    fn julian_day_round_trip_keeps_proleptic_gregorian_dates() {
-        for (year, month, day) in [
-            (-999, 1, 1),
-            (-44, 3, 15),
-            (0, 2, 29),
-            (1000, 1, 1),
-            (1500, 3, 15),
-            (1582, 10, 4),
-            (1582, 10, 14),
-            (1582, 10, 15),
-            (1970, 1, 1),
-            (2000, 2, 29),
-            (3000, 12, 31),
-        ] {
-            // Exact fractions of a day keep this a test of the calendar,
-            // independent of sub-second floating point precision.
-            for hour in [0, 6, 12, 18] {
-                let original = Utc.with_ymd_and_hms(year, month, day, hour, 0, 0).unwrap();
-                assert_eq!(jd_to_datetime(julian_day(&original)), Some(original));
-            }
-        }
-    }
-
-    #[test]
     fn apsides_have_physical_distances_and_ordering() {
         let after = Utc.with_ymd_and_hms(2025, 10, 1, 0, 0, 0).unwrap();
         let apsides = next_lunar_apsides(&after);
@@ -1312,5 +1275,42 @@ mod tests {
         let jan = Utc.with_ymd_and_hms(2026, 1, 2, 0, 0, 0).unwrap();
         let age = lunar_age_days(&jan);
         assert!((12.0..14.5).contains(&age), "age {age}");
+    }
+
+    #[test]
+    fn invalid_julian_days_are_rejected() {
+        for jd in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::MAX,
+            f64::MIN,
+        ] {
+            assert!(jd_to_datetime(jd).is_none());
+        }
+    }
+
+    #[test]
+    fn julian_day_round_trip_keeps_proleptic_gregorian_dates() {
+        for (year, month, day) in [
+            (-999, 1, 1),
+            (-44, 3, 15),
+            (0, 2, 29),
+            (1000, 1, 1),
+            (1500, 3, 15),
+            (1582, 10, 4),
+            (1582, 10, 14),
+            (1582, 10, 15),
+            (1970, 1, 1),
+            (2000, 2, 29),
+            (3000, 12, 31),
+        ] {
+            // Exact fractions of a day keep this a test of the calendar,
+            // independent of sub-second floating point precision.
+            for hour in [0, 6, 12, 18] {
+                let original = Utc.with_ymd_and_hms(year, month, day, hour, 0, 0).unwrap();
+                assert_eq!(jd_to_datetime(julian_day(&original)), Some(original));
+            }
+        }
     }
 }
