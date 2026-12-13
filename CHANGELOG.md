@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-13
+
 ### Fixed
+- **Documentation**: Correct the JSON field paths and calendar examples, and clarify which operations use the optional parallel feature.
 - **Clock checks**: Changing a custom NTP port now triggers a fresh query, rather than reusing another port's result or cached failure. A bare hostname and its default port 123 still share a cache entry.
 
 ### Changed
