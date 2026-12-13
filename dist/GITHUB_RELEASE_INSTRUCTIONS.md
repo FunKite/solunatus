@@ -22,11 +22,11 @@ One-time setup on crates.io (owner only): open the `solunatus` crate's **Setting
 After the release PR is merged and local `main` is up to date (substitute the new version):
 
 ```bash
-git tag -a v0.8.1 -m "Solunatus 0.8.1"
-git push origin v0.8.1
+git tag -a v0.8.2 -m "Solunatus 0.8.2"
+git push origin v0.8.2
 ```
 
-Watch the **Release** workflow run. If the version check or dry run fails, nothing is published; delete the tag (`git push origin :refs/tags/v0.8.1`), fix the release PR and tag again. Once crates.io has the version, never move or reuse the tag.
+Watch the **Release** workflow run. If the version check or dry run fails, nothing is published; delete the tag (`git push origin :refs/tags/v0.8.2`), fix the release PR and tag again. Once crates.io has the version, never move or reuse the tag.
 
 ### Manual fallback
 
@@ -35,17 +35,17 @@ From a machine logged in to crates.io, on the clean committed release tree:
 ```bash
 cargo publish --locked --dry-run
 cargo package --locked
-shasum -a 256 target/package/solunatus-0.8.1.crate
+shasum -a 256 target/package/solunatus-0.8.2.crate
 cargo publish --locked
-git tag -a v0.8.1 -m "Solunatus 0.8.1"
-git push origin v0.8.1
+git tag -a v0.8.2 -m "Solunatus 0.8.2"
+git push origin v0.8.2
 ```
 
 Pushing the tag also starts the Release workflow, whose publish job then fails because the version already exists; create the GitHub release by hand instead:
 
 ```bash
-gh release create v0.8.1 --verify-tag \
-  --title "Solunatus 0.8.1 — Accuracy and reliability fixes" \
+gh release create v0.8.2 --verify-tag \
+  --title "Solunatus v0.8.2 — Event timelines and sky positions" \
   --notes-file dist/RELEASE_NOTES.md
 ```
 
