@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **CI**: Updated the pinned CodeQL actions to v4.39.7 for [GHSA-r4rr-x8p7-qv2x](https://github.com/advisories/GHSA-r4rr-x8p7-qv2x). Workflow permissions are unchanged.
+
+### Changed
+- **Dependencies**: Updated locked `chrono` from 0.4.45 to 0.4.46 and `serde` from 1.0.229 to 1.0.230 ([#142](https://github.com/FunKite/solunatus/pull/142)). No dependency constraints or feature settings changed.
+
 ## [0.8.2] - 2026-12-13
 
 ### Fixed
