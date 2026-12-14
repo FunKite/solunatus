@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Dependencies**: Updated locked `chrono` from 0.4.45 to 0.4.46 and `serde` from 1.0.229 to 1.0.230 ([#142](https://github.com/FunKite/solunatus/pull/142)). No dependency constraints or feature settings changed.
+
 ## [0.8.2] - 2026-12-13
 
 ### Fixed
