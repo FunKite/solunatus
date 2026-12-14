@@ -35,9 +35,9 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-    # github/codeql-action v4.39.6
+    # github/codeql-action v4.39.7
     - name: Initialize CodeQL
-      uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+      uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
       with:
         languages: ${{ matrix.language }}
         # CodeQL supports 'cpp', 'csharp', 'go', 'java', 'javascript', 'python', 'ruby', 'swift', and 'rust'
@@ -47,8 +47,8 @@ jobs:
     # Rust CodeQL now supports build-less scanning (as of Oct 2025)
     # No need to build the project - CodeQL will analyze without compilation
 
-    # github/codeql-action v4.39.6
+    # github/codeql-action v4.39.7
     - name: Perform CodeQL Analysis
-      uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+      uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
       with:
         category: "/language:${{matrix.language}}"
