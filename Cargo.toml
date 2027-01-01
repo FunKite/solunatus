@@ -46,8 +46,6 @@ path = "src/main.rs"
 clap = { version = "4.6", features = ["derive"] }
 clap_complete = "4.5"
 clap_mangen = "0.2"
-ratatui = "0.30"
-crossterm = "0.29"
 
 # Date and time handling
 chrono = { version = "0.4", features = ["serde"] }
@@ -74,6 +72,11 @@ dirs = "5.0"
 
 # Data parallelism for calendar generation (optional)
 rayon = { version = "1.12", optional = true }
+
+# The browser library has no native terminal.
+[target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
+ratatui = "0.30"
+crossterm = "0.29"
 
 [features]
 default = ["usno-validation", "ai-insights"]

@@ -134,6 +134,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 All public library items are documented. Missing public API documentation fails compilation, and CI checks documentation with all features and with optional features disabled.
 
+### WebAssembly library
+
+From a source checkout, build the Rust library for a browser application with the default network features disabled.
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo build --locked --lib --target wasm32-unknown-unknown --no-default-features
+```
+
+When using this checkout as a Cargo dependency, set `default-features = false`. The application supplies its own JavaScript bindings. Pass explicit times and coordinates to `solunatus::astro`. The terminal dashboard, CLI and native services such as NTP are outside this build's scope.
+
 ## Optional features and configuration
 
 The default build includes `usno-validation` and `ai-insights`. Core astronomy, the dashboard, and the night planner work without either:

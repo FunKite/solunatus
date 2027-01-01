@@ -109,6 +109,7 @@ pub mod usno_validation;
 pub mod cli;
 #[doc(hidden)]
 pub mod cpu_features;
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[doc(hidden)]
 pub mod tui;
 
