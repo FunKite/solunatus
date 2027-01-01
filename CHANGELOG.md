@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.3] - 2027-01-01
+
 ### Added
 - **WebAssembly** — The Rust library now builds for `wasm32-unknown-unknown` with default features disabled. Browser builds omit the terminal dashboard and its dependencies. Native builds are unchanged.
 

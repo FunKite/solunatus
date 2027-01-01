@@ -13,7 +13,7 @@ Find golden hour, moon-free darkness, and where the planets will be. Solunatus c
 
 ![Actual Solunatus night-plan output for Tucson: photography times, moon-free darkness, and planet positions](docs/images/night-plan.svg)
 
-*Actual `--night` output from v0.8.2. [How the preview is generated](docs/features/observing.md#readme-preview).*
+*Actual `--night` output from v0.8.3. [How the preview is generated](docs/features/observing.md#readme-preview).*
 
 ## Why take it observing?
 
@@ -40,12 +40,12 @@ solunatus --city "Tucson"
 
 This opens the live dashboard. Press **`g`** for the Sun/Moon altitude chart, **`s`** for settings and night mode, **`r`** for reports, and **`q`** to quit.
 
-Install v0.8.2 with Cargo on Linux, macOS, or Windows. The [older v0.6.1 Linux archives](https://github.com/FunKite/solunatus/releases/tag/v0.6.1) do not include the night planner. See the [installation guide](docs/installation/README.md).
+Install v0.8.3 with Cargo on Linux, macOS, or Windows. The [older v0.6.1 Linux archives](https://github.com/FunKite/solunatus/releases/tag/v0.6.1) do not include the night planner. See the [installation guide](docs/installation/README.md).
 
 ### Install or upgrade to the night planner
 
 ```bash
-cargo install --locked solunatus --version 0.8.2 --force
+cargo install --locked solunatus --version 0.8.3 --force
 solunatus --city "Tucson" --night
 ```
 
@@ -110,7 +110,7 @@ These are approximations for observing and photography planning. Reference tests
 
 ```toml
 [dependencies]
-solunatus = "0.8.2"
+solunatus = "0.8.3"
 chrono = "0.4"
 chrono-tz = "0.10"
 ```
@@ -136,14 +136,21 @@ All public library items are documented. Missing public API documentation fails 
 
 ### WebAssembly library
 
-From a source checkout, build the Rust library for a browser application with the default network features disabled.
+For a browser application, disable the default network features in your Cargo dependency.
+
+```toml
+[dependencies]
+solunatus = { version = "0.8.3", default-features = false }
+```
+
+To build the library from a Solunatus source checkout, run the following commands.
 
 ```bash
 rustup target add wasm32-unknown-unknown
 cargo build --locked --lib --target wasm32-unknown-unknown --no-default-features
 ```
 
-When using this checkout as a Cargo dependency, set `default-features = false`. The application supplies its own JavaScript bindings. Pass explicit times and coordinates to `solunatus::astro`. The terminal dashboard, CLI and native services such as NTP are outside this build's scope.
+The application supplies its own JavaScript bindings. Pass explicit times and coordinates to `solunatus::astro`. The terminal dashboard, CLI and native services such as NTP are outside this build's scope.
 
 ## Optional features and configuration
 
