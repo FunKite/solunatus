@@ -12,9 +12,10 @@
 //! # Accuracy
 //!
 //! The algorithms provide geocentric moon positions accurate to within a few arcminutes.
-//! Lunar phase times use the complete Meeus series and are converted from
+//! Lunar distances use all nonzero terms of Meeus Table 47.A in TT.
+//! Lunar phase and apsis times are converted from
 //! Terrestrial Time to UTC using known leap-second offsets for 1972 through
-//! June 2027. The current-date reference sample agrees within one minute.
+//! June 2027. The current-date lunar phase sample agrees within one minute.
 //! Outside the known interval, a ΔT-based UT1 approximation is used instead;
 //! it is not an exact historical or future UTC conversion.
 
@@ -182,27 +183,78 @@ fn moon_ecliptic_coords(t: f64) -> (f64, f64) {
     (normalize_degrees(longitude), latitude)
 }
 
-/// Calculate Moon's distance from Earth (km)
-fn moon_distance(t: f64) -> f64 {
+/// Geocentric lunar distance (km) at a Julian ephemeris day in TT.
+fn lunar_distance_at_jde(jde: f64) -> f64 {
+    // Meeus, Astronomical Algorithms, 2nd ed., Table 47.A, in table order.
+    // Multipliers of D, M, M′, F and the cosine coefficient in metres.
+    // Omit only rows with a zero distance coefficient.
+    const TERMS: [(i8, i8, i8, i8, i32); 46] = [
+        (0, 0, 1, 0, -20_905_355),
+        (2, 0, -1, 0, -3_699_111),
+        (2, 0, 0, 0, -2_955_968),
+        (0, 0, 2, 0, -569_925),
+        (0, 1, 0, 0, 48_888),
+        (0, 0, 0, 2, -3_149),
+        (2, 0, -2, 0, 246_158),
+        (2, -1, -1, 0, -152_138),
+        (2, 0, 1, 0, -170_733),
+        (2, -1, 0, 0, -204_586),
+        (0, 1, -1, 0, -129_620),
+        (1, 0, 0, 0, 108_743),
+        (0, 1, 1, 0, 104_755),
+        (2, 0, 0, -2, 10_321),
+        (0, 0, 1, -2, 79_661),
+        (4, 0, -1, 0, -34_782),
+        (0, 0, 3, 0, -23_210),
+        (4, 0, -2, 0, -21_636),
+        (2, 1, -1, 0, 24_208),
+        (2, 1, 0, 0, 30_824),
+        (1, 0, -1, 0, -8_379),
+        (1, 1, 0, 0, -16_675),
+        (2, -1, 1, 0, -12_831),
+        (2, 0, 2, 0, -10_445),
+        (4, 0, 0, 0, -11_650),
+        (2, 0, -3, 0, 14_403),
+        (0, 1, -2, 0, -7_003),
+        (2, -1, -2, 0, 10_056),
+        (1, 0, 1, 0, 6_322),
+        (2, -2, 0, 0, -9_884),
+        (0, 1, 2, 0, 5_751),
+        (2, -2, -1, 0, -4_950),
+        (2, 0, 1, -2, 4_130),
+        (4, -1, -1, 0, -3_958),
+        (3, 0, -1, 0, 3_258),
+        (2, 1, 1, 0, 2_616),
+        (4, -1, -2, 0, -1_897),
+        (0, 2, -1, 0, -2_117),
+        (2, 2, -1, 0, 2_354),
+        (4, 0, 1, 0, -1_423),
+        (0, 0, 4, 0, -1_117),
+        (4, -1, 0, 0, -1_571),
+        (1, 0, -2, 0, -1_739),
+        (0, 0, 2, -2, -4_421),
+        (0, 2, 1, 0, 1_165),
+        (2, 0, -1, -2, 8_752),
+    ];
+
+    let t = julian_century(jde);
     let d = moon_mean_elongation(t) * DEG_TO_RAD;
     let m = sun_mean_anomaly_moon(t) * DEG_TO_RAD;
     let m_prime = moon_mean_anomaly(t) * DEG_TO_RAD;
+    let f = moon_argument_latitude(t) * DEG_TO_RAD;
+    // Eq. 47.6: each term carries E raised to the absolute multiplier of M.
+    let e = 1.0 - t * (0.002516 + 0.0000074 * t);
+    let weights = [1.0, e, e * e];
+    let mut sigma_r = 0.0;
+    for (kd, km, km_prime, kf, coefficient) in TERMS {
+        let angle = f64::from(kd) * d
+            + f64::from(km) * m
+            + f64::from(km_prime) * m_prime
+            + f64::from(kf) * f;
+        sigma_r += f64::from(coefficient) * weights[usize::from(km.unsigned_abs())] * angle.cos();
+    }
 
-    // Main periodic terms for distance (Meeus Table 47.A)
-    // Including additional terms that use sun's mean anomaly for improved accuracy
-    let sigma_r = -20905355.0 * (m_prime).cos()
-        - 3699111.0 * (2.0 * d - m_prime).cos()
-        - 2955968.0 * (2.0 * d).cos()
-        - 569925.0 * (2.0 * m_prime).cos()
-        + 48888.0 * (m).cos()
-        - 3149.0 * (2.0 * d - m).cos()
-        + 246158.0 * (2.0 * d - 2.0 * m_prime).cos()
-        - 152138.0 * (2.0 * d + m_prime).cos()
-        - 170733.0 * (2.0 * d - m - m_prime).cos()
-        - 204586.0 * (m_prime - m).cos()
-        - 129620.0 * (m_prime + m).cos();
-
-    385000.56 + sigma_r / 1000.0 // in kilometers
+    385_000.56 + sigma_r / 1000.0
 }
 
 /// Calculate the lunar position at a specific time and location.
@@ -246,7 +298,7 @@ pub fn lunar_position<T: TimeZone>(location: &Location, dt: &DateTime<T>) -> Lun
 
     // Get ecliptic coordinates
     let (lambda, beta) = moon_ecliptic_coords(t);
-    let distance = moon_distance(t);
+    let distance = lunar_distance(dt);
 
     // Calculate obliquity
     let epsilon = 23.439291 - 0.0130042 * t; // simplified obliquity
@@ -767,7 +819,8 @@ pub enum LunarApsisKind {
 pub struct LunarApsis {
     /// Whether this is a perigee or apogee
     pub kind: LunarApsisKind,
-    /// UTC time of the distance extremum
+    /// UTC time of the distance extremum, or approximate UT1 outside the
+    /// known leap-second interval (see the module accuracy notes).
     pub datetime: DateTime<chrono::Utc>,
     /// Earth–moon distance at the extremum in kilometers
     pub distance_km: f64,
@@ -776,34 +829,34 @@ pub struct LunarApsis {
 /// Full moons at or closer than this distance are commonly called supermoons.
 pub const SUPERMOON_DISTANCE_KM: f64 = 360_000.0;
 
-fn lunar_distance_at_jd(jd: f64) -> f64 {
-    moon_distance(julian_century(jd))
+fn lunar_distance<T: TimeZone>(dt: &DateTime<T>) -> f64 {
+    lunar_distance_at_jde(time_scales::datetime_to_tt_jde(dt))
 }
 
 /// Refine a bracketed distance extremum with ternary search (sub-minute precision).
-fn refine_apsis(mut lo_jd: f64, mut hi_jd: f64, minimize: bool) -> Option<LunarApsis> {
+fn refine_apsis(mut lo_jde: f64, mut hi_jde: f64, minimize: bool) -> Option<LunarApsis> {
     for _ in 0..50 {
-        let third = (hi_jd - lo_jd) / 3.0;
-        let m1 = lo_jd + third;
-        let m2 = hi_jd - third;
-        let f1 = lunar_distance_at_jd(m1);
-        let f2 = lunar_distance_at_jd(m2);
+        let third = (hi_jde - lo_jde) / 3.0;
+        let m1 = lo_jde + third;
+        let m2 = hi_jde - third;
+        let f1 = lunar_distance_at_jde(m1);
+        let f2 = lunar_distance_at_jde(m2);
         if (f1 < f2) == minimize {
-            hi_jd = m2;
+            hi_jde = m2;
         } else {
-            lo_jd = m1;
+            lo_jde = m1;
         }
     }
 
-    let jd = (lo_jd + hi_jd) / 2.0;
+    let jde = (lo_jde + hi_jde) / 2.0;
     Some(LunarApsis {
         kind: if minimize {
             LunarApsisKind::Perigee
         } else {
             LunarApsisKind::Apogee
         },
-        datetime: jd_to_datetime(jd)?,
-        distance_km: lunar_distance_at_jd(jd),
+        datetime: time_scales::tt_jde_to_datetime(jde, jd_to_datetime(jde)?.year())?,
+        distance_km: lunar_distance_at_jde(jde),
     })
 }
 
@@ -811,15 +864,15 @@ fn refine_apsis(mut lo_jd: f64, mut hi_jd: f64, minimize: bool) -> Option<LunarA
 ///
 /// Scans 30 days forward (one full anomalistic month plus margin) for the
 /// distance extrema of the lunar orbit and refines each to sub-minute
-/// precision. Distances reflect the same truncated Meeus series used by
-/// [`lunar_position`], so extremum distances are approximate to within a
-/// few hundred kilometers.
+/// numerical precision in TT. The physical event time is approximate.
+/// This uses the same geocentric distance series as [`lunar_position`]
+/// and the same TT-to-civil conversion as lunar phases.
 ///
 /// # Returns
 ///
-/// The next perigee and apogee in chronological order. Normally both are
-/// present; an entry can only be missing in the (practically unreachable)
-/// case that the extremum's time cannot be represented as a valid date.
+/// The first perigee and first apogee found strictly after the input,
+/// in chronological order. Events outside the scan or the representable
+/// date range are omitted.
 ///
 /// # Examples
 ///
@@ -834,26 +887,28 @@ fn refine_apsis(mut lo_jd: f64, mut hi_jd: f64, minimize: bool) -> Option<LunarA
 /// ```
 #[must_use]
 pub fn next_lunar_apsides<T: TimeZone>(after: &DateTime<T>) -> Vec<LunarApsis> {
-    const STEP_DAYS: f64 = 1.0 / 24.0; // 1-hour sampling
-    const HORIZON_DAYS: f64 = 30.0;
-
-    let start_jd = julian_day(after);
+    const HORIZON_HOURS: i32 = 30 * 24;
     let mut perigee: Option<LunarApsis> = None;
     let mut apogee: Option<LunarApsis> = None;
 
-    let mut prev2 = lunar_distance_at_jd(start_jd);
-    let mut prev1 = lunar_distance_at_jd(start_jd + STEP_DAYS);
-    let mut offset = 2.0 * STEP_DAYS;
+    // Use fixed TT hours so a second query refines the same bracket even
+    // when the extremum is flat. Include the preceding sample to catch
+    // events in the first half hour. Keep only events after the input time.
+    let after_utc = after.with_timezone(&chrono::Utc);
+    let start_hour = (time_scales::datetime_to_tt_jde(after) * 24.0).floor();
+    let sample = |hour: i32| (start_hour + f64::from(hour)) / 24.0;
+    let mut prev2 = lunar_distance_at_jde(sample(-1));
+    let mut prev1 = lunar_distance_at_jde(sample(0));
 
-    while offset <= HORIZON_DAYS {
-        let jd = start_jd + offset;
-        let current = lunar_distance_at_jd(jd);
-        let mid_jd = jd - STEP_DAYS;
+    for hour in 0..=HORIZON_HOURS {
+        let current = lunar_distance_at_jde(sample(hour + 1));
 
         if prev1 < prev2 && prev1 < current && perigee.is_none() {
-            perigee = refine_apsis(mid_jd - STEP_DAYS, mid_jd + STEP_DAYS, true);
+            perigee = refine_apsis(sample(hour - 1), sample(hour + 1), true)
+                .filter(|apsis| apsis.datetime > after_utc);
         } else if prev1 > prev2 && prev1 > current && apogee.is_none() {
-            apogee = refine_apsis(mid_jd - STEP_DAYS, mid_jd + STEP_DAYS, false);
+            apogee = refine_apsis(sample(hour - 1), sample(hour + 1), false)
+                .filter(|apsis| apsis.datetime > after_utc);
         }
 
         if perigee.is_some() && apogee.is_some() {
@@ -862,7 +917,6 @@ pub fn next_lunar_apsides<T: TimeZone>(after: &DateTime<T>) -> Vec<LunarApsis> {
 
         prev2 = prev1;
         prev1 = current;
-        offset += STEP_DAYS;
     }
 
     let mut apsides: Vec<LunarApsis> = [perigee, apogee].into_iter().flatten().collect();
@@ -878,7 +932,7 @@ pub fn next_lunar_apsides<T: TimeZone>(after: &DateTime<T>) -> Vec<LunarApsis> {
 #[must_use]
 pub fn is_supermoon(phase: &LunarPhase) -> bool {
     phase.phase_type == LunarPhaseType::FullMoon
-        && lunar_distance_at_jd(julian_day(&phase.datetime)) <= SUPERMOON_DISTANCE_KM
+        && lunar_distance(&phase.datetime) <= SUPERMOON_DISTANCE_KM
 }
 
 /// Major lunar phases in the calendar months before, of, and after `dt`.
@@ -1062,6 +1116,91 @@ mod tests {
             let rotation = normalize_degrees_signed(bearing(90.0) - bearing(0.0));
             assert!((rotation - latitude).abs() < 1e-8, "rotation = {rotation}");
         }
+    }
+
+    #[test]
+    fn distance_matches_meeus_example_47a() {
+        // Astronomical Algorithms, 2nd ed., Example 47.a, 1992-04-12 00:00 TT.
+        let distance = lunar_distance_at_jde(2_448_724.5);
+        assert!((distance - 368_409.7).abs() < 0.05, "{distance} km");
+    }
+
+    // JPL Horizons DE441, retrieved 2027-01-01 via https://ssd.jpl.nasa.gov/api/horizons.api
+    // COMMAND=301, CENTER=500@399, EPHEM_TYPE=VECTORS, VEC_TABLE=6,
+    // VEC_CORR=NONE, OUT_UNITS=KM-S. RG is the geometric center-to-center
+    // range in km. Use TIME_TYPE=UT for civil timestamps, TDB for raw JDEs.
+    #[test]
+    fn geocentric_distance_matches_horizons() {
+        // Compare the series directly at dynamical epochs to avoid assumptions
+        // about historical UT1 and future leap seconds. TDB and TT differ by
+        // less than 2 ms, negligible at this tolerance.
+        for (jde, expected) in [
+            (2_433_447.0, 403_864.053), // 1950-06-14 12:00
+            (2_461_452.5, 368_551.010), // 2027-02-16 00:00
+            (2_484_487.0, 369_114.680), // 2090-03-11 12:00
+        ] {
+            let km = lunar_distance_at_jde(jde);
+            assert!((km - expected).abs() < 10.0, "{jde}: {km} km");
+        }
+
+        for (month, day, hour, expected) in [(2, 16, 0, 368_547.840), (4, 5, 12, 389_728.544)] {
+            let utc = Utc.with_ymd_and_hms(2027, month, day, hour, 0, 0).unwrap();
+            let pos = lunar_position(&Location::new(0.0, 0.0).unwrap(), &utc);
+            let other = lunar_position(&Location::new(-33.9, 151.2).unwrap(), &utc);
+            assert_eq!(pos.distance, other.distance);
+            assert!(
+                (pos.distance - expected).abs() < 10.0,
+                "{utc}: {} km",
+                pos.distance
+            );
+        }
+    }
+
+    #[test]
+    fn february_2027_apsides_match_horizons() {
+        // Same Horizons settings, one-minute steps. RR changes sign between
+        // 13:30 and 13:31 UTC on Feb 3, and 07:30 and 07:31 UTC on Feb 19.
+        let after = Utc.with_ymd_and_hms(2027, 2, 1, 0, 0, 0).unwrap();
+        let apsides = next_lunar_apsides(&after);
+        let expected = [
+            (LunarApsisKind::Apogee, 3, 13, 31, 406_189.485),
+            (LunarApsisKind::Perigee, 19, 7, 31, 361_016.556),
+        ];
+        assert_eq!(apsides.len(), expected.len());
+        for (apsis, (kind, day, hour, minute, km)) in apsides.iter().zip(expected) {
+            let utc = Utc.with_ymd_and_hms(2027, 2, day, hour, minute, 0).unwrap();
+            assert_eq!(apsis.kind, kind);
+            assert!(
+                (apsis.datetime - utc).num_seconds().abs() < 180,
+                "{apsis:?}"
+            );
+            assert!((apsis.distance_km - km).abs() < 10.0, "{apsis:?}");
+        }
+    }
+
+    #[test]
+    fn apsis_in_the_first_half_hour_is_not_skipped_or_repeated() {
+        // Start within one sample of the Feb 19 perigee (Horizons above).
+        let after = Utc.with_ymd_and_hms(2027, 2, 19, 7, 15, 0).unwrap();
+        let first = next_lunar_apsides(&after);
+        assert_eq!(first[0].kind, LunarApsisKind::Perigee);
+        assert!(first[0].datetime > after);
+        assert!(first[0].datetime - after < Duration::minutes(30));
+        let following = next_lunar_apsides(&first[0].datetime);
+        assert_eq!(following[0].kind, LunarApsisKind::Apogee);
+        assert!(following.iter().all(|a| a.datetime > first[0].datetime));
+    }
+
+    #[test]
+    fn supermoon_uses_the_corrected_range() {
+        // USNO gives 03:39 UT (https://aa.usno.navy.mil/api/moon/phases/date?date=1994-05-24&nump=2).
+        // Horizons RG = 359786.336 km at 03:39:22, just inside the
+        // 360000 km threshold. The former series put it outside.
+        let full = LunarPhase {
+            phase_type: LunarPhaseType::FullMoon,
+            datetime: Utc.with_ymd_and_hms(1994, 5, 25, 3, 39, 22).unwrap(),
+        };
+        assert!(is_supermoon(&full));
     }
 
     #[test]

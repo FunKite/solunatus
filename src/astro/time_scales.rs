@@ -1,6 +1,6 @@
-//! Conversion of event times from TT to UTC, with an explicit fallback range.
+//! Conversion between TT and civil time, with an explicit fallback range.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, TimeZone, Utc};
 
 const SECONDS_PER_DAY: f64 = 86_400.0;
 const TT_MINUS_TAI: f64 = 32.184;
@@ -57,6 +57,24 @@ fn known_tt_minus_utc(jde: f64) -> Option<f64> {
             let offset = TT_MINUS_TAI + tai_minus_utc;
             (jde >= utc_jd + offset / SECONDS_PER_DAY).then_some(offset)
         })
+}
+
+/// Convert a civil timestamp to TT for evaluating ephemerides. Look up the
+/// leap offset on the UTC side of each boundary, before adding any subsecond
+/// part (which can include an inserted second). Outside the table the civil
+/// timestamp represents approximate UT1, as in `tt_jde_to_datetime`.
+pub(crate) fn datetime_to_tt_jde<T: TimeZone>(dt: &DateTime<T>) -> f64 {
+    let utc = dt.with_timezone(&Utc);
+    let jd = super::julian_day(&utc);
+    let offset = LEAP_OFFSETS
+        .iter()
+        .rev()
+        .find(|&&(start, _)| start <= jd && jd < KNOWN_UTC_END_JD)
+        .map_or_else(
+            || super::seasons::delta_t_seconds(utc.year()),
+            |&(_, tai_minus_utc)| TT_MINUS_TAI + tai_minus_utc,
+        );
+    jd + (offset + f64::from(utc.timestamp_subsec_nanos()) * 1e-9) / SECONDS_PER_DAY
 }
 
 /// Convert a TT Julian ephemeris day to a civil event timestamp.
@@ -116,6 +134,29 @@ mod tests {
                 .checked_sub(1)
                 .map(|previous| TT_MINUS_TAI + LEAP_OFFSETS[previous].1);
             assert_eq!(before, expected);
+        }
+    }
+
+    #[test]
+    fn civil_to_tt_applies_offsets_at_utc_boundaries() {
+        for &(jd, tai_minus_utc) in LEAP_OFFSETS {
+            let utc = super::super::moon::jd_to_datetime(jd).unwrap();
+            let tt = jd + (TT_MINUS_TAI + tai_minus_utc) / SECONDS_PER_DAY;
+            assert_eq!(datetime_to_tt_jde(&utc), tt);
+        }
+        let midnight = Utc.with_ymd_and_hms(2017, 1, 1, 0, 0, 0).unwrap();
+        let before = midnight - chrono::Duration::seconds(1);
+        let leap = before.with_nanosecond(1_000_000_000).unwrap();
+        let tt = datetime_to_tt_jde(&midnight);
+        for (utc, seconds) in [(before, 2.0), (leap, 1.0)] {
+            assert!(((tt - datetime_to_tt_jde(&utc)) * SECONDS_PER_DAY - seconds).abs() < 1e-4);
+        }
+
+        for (year, month) in [(1950, 1), (2027, 7), (2090, 1)] {
+            let utc = Utc.with_ymd_and_hms(year, month, 1, 0, 0, 0).unwrap();
+            let expected = super::super::julian_day(&utc)
+                + super::super::seasons::delta_t_seconds(year) / SECONDS_PER_DAY;
+            assert_eq!(datetime_to_tt_jde(&utc), expected);
         }
     }
 
