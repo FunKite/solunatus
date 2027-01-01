@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **WebAssembly** — The Rust library now builds for `wasm32-unknown-unknown` with default features disabled. Browser builds omit the terminal dashboard and its dependencies. Native builds are unchanged.
+
 ### Security
 - **CI**: Updated the pinned CodeQL actions to v4.39.7 for [GHSA-r4rr-x8p7-qv2x](https://github.com/advisories/GHSA-r4rr-x8p7-qv2x). Workflow permissions are unchanged.
 
