@@ -1,0 +1,42 @@
+name: Lunar Distance Validation
+
+on:
+  schedule:
+    # Mondays at 11:15 UTC, after the USNO and planet checks.
+    - cron: "15 11 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lunar_distance:
+    name: Lunar Distance (JPL Horizons)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # dtolnay/rust-toolchain stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+      - name: Compare geocentric lunar distances with Horizons
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --no-default-features --features usno-validation \
+            --test lunar_distance -- --ignored --nocapture | tee lunar-report.txt
+      - name: Publish results and require all three years
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '## Lunar distance vs JPL Horizons\n\n' >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f lunar-report.txt ]]; then
+            sed -n '/^| /p' lunar-report.txt >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ ! -f lunar-report.txt ]] || [[ $(grep -c '^| [0-9]' lunar-report.txt) -ne 3 ]]; then
+            printf '\nIncomplete comparison. See the validation log.\n' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

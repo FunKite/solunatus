@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Dependencies**: Updated locked `chrono` from 0.4.45 to 0.4.46 and `serde` from 1.0.229 to 1.0.230 ([#142](https://github.com/FunKite/solunatus/pull/142)). No dependency constraints or feature settings changed.
 - **Dependencies**: Updated the locked transitive dependency `pin-project-lite` from yanked 0.2.17 to 0.2.19.
+- **CI** — Compare 2,190 geocentric lunar distances against JPL Horizons every Monday and on demand. The workflow reports peak and RMS errors for each year and fails on missing data or excessive drift.
+
+### Fixed
+- **Moon** — Correct five mismatched arguments and use all 46 nonzero distance terms in Meeus Table 47.A with eccentricity factors and Terrestrial Time. This corrects geocentric distance, apparent diameter, lunar parallax, perigee and apogee predictions, and some supermoon classifications. The apsis search also includes events in the first half hour after the requested time. Thanks to @dmdm for [reporting the discrepancy](https://github.com/FunKite/solunatus/issues/145).
 
 ## [0.8.2] - 2026-12-13
 

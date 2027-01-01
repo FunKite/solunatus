@@ -111,10 +111,38 @@ Major terms include:
 Lunar latitude is calculated from similar periodic terms, determining how far north or south of the ecliptic the moon appears.
 
 #### Distance from Earth
+
+Solunatus uses all 46 nonzero distance coefficients from Meeus, *Astronomical Algorithms*, 2nd ed., Table 47.A. Each row pairs a cosine coefficient in metres with the multipliers of D, M, M′ and F. A term with solar anomaly multiplier *m* is weighted by E to the power |*m*|. The sum in kilometres is added to 385,000.56 km.
+
+The series is evaluated in Terrestrial Time (TT). Position, diameter, parallax, supermoon classification and the search for perigee and apogee use the same geocentric distance. The search runs in TT and converts the result to civil time using the lunar phase convention. Outside the known leap-second interval, civil time is treated as approximate UT1.
+
+To reproduce the distance checks, request [JPL Horizons](https://ssd-api.jpl.nasa.gov/doc/horizons.html) geometric vectors for the Moon (`301`) relative to Earth's center (`500@399`) with `VEC_CORR=NONE`, `VEC_TABLE=6`, and `OUT_UNITS=KM-S`. Compare range (RG) at the same instant. Range rate (RR) crosses zero from negative to positive at perigee and in reverse at apogee. Use `TIME_TYPE=UT` for modern UTC inputs. For comparisons outside the leap-second table, use dynamical epochs (`TDB` is within 2 milliseconds of TT) to avoid mixing [different time conventions](https://ssd.jpl.nasa.gov/horizons/manual.html#time).
+
 The distance varies from approximately:
 - **Perigee**: ~356,400 km (closest)
 - **Apogee**: ~406,700 km (farthest)
 - **Mean distance**: ~384,400 km
+
+#### Weekly JPL distance check
+
+[**Lunar Distance Validation**](../../.github/workflows/lunar-validation.yml) runs Mondays at 11:15 UTC and on manual dispatch. It compares `lunar_position().distance` with live Horizons geometric ranges at 00:00 and 12:00 UT every day of the three years from [issue #145](https://github.com/FunKite/solunatus/issues/145). The Actions summary shows the peak absolute error, its epoch and the root-mean-square (RMS) error for each year.
+
+| Year | Samples | Peak limit | RMS limit |
+| --- | ---: | ---: | ---: |
+| 1950 | 730 | 10 km | 4 km |
+| 2027 | 730 | 10 km | 4 km |
+| 2090 | 730 | 20 km | 7 km |
+
+The limits allow headroom over the measured errors for these civil timestamps. In 2090 the assumed time offsets differ by about 110 seconds because Horizons holds the last known leap-second offset constant and Solunatus estimates UT1. This accounts for the wider limits. If that year fails, check the time assumptions against matched dynamical epochs before changing the limits.
+
+Run the [live test](../../tests/lunar_distance.rs) locally with network access. The `usno-validation` feature supplies the existing HTTP client. This test contacts only JPL.
+
+```bash
+cargo test --locked --no-default-features --features usno-validation \
+  --test lunar_distance -- --ignored --nocapture
+```
+
+Either limit can fail the check. An unavailable or incomplete reference series also fails the run, with a separate error in the log. Ordinary `cargo test` runs the offline examples and skips the live request.
 
 ### 4. Topocentric Correction
 
