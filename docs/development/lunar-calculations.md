@@ -111,6 +111,13 @@ Major terms include:
 Lunar latitude is calculated from similar periodic terms, determining how far north or south of the ecliptic the moon appears.
 
 #### Distance from Earth
+
+Solunatus uses all 46 nonzero distance coefficients from Meeus, *Astronomical Algorithms*, 2nd ed., Table 47.A. Each row pairs a cosine coefficient in metres with the multipliers of D, M, M′ and F. A term with solar anomaly multiplier *m* is weighted by E to the power |*m*|. The sum in kilometres is added to 385,000.56 km.
+
+The series is evaluated in Terrestrial Time (TT). Position, diameter, parallax, supermoon classification and the search for perigee and apogee use the same geocentric distance. The search runs in TT and converts the result to civil time using the lunar phase convention. Outside the known leap-second interval, civil time is treated as approximate UT1.
+
+To reproduce the distance checks, request [JPL Horizons](https://ssd-api.jpl.nasa.gov/doc/horizons.html) geometric vectors for the Moon (`301`) relative to Earth's center (`500@399`) with `VEC_CORR=NONE`, `VEC_TABLE=6`, and `OUT_UNITS=KM-S`. Compare range (RG) at the same instant. Range rate (RR) crosses zero from negative to positive at perigee and in reverse at apogee. Use `TIME_TYPE=UT` for modern UTC inputs. For comparisons outside the leap-second table, use dynamical epochs (`TDB` is within 2 milliseconds of TT) to avoid mixing [different time conventions](https://ssd.jpl.nasa.gov/horizons/manual.html#time).
+
 The distance varies from approximately:
 - **Perigee**: ~356,400 km (closest)
 - **Apogee**: ~406,700 km (farthest)
