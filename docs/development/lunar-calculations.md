@@ -123,6 +123,27 @@ The distance varies from approximately:
 - **Apogee**: ~406,700 km (farthest)
 - **Mean distance**: ~384,400 km
 
+#### Weekly JPL distance check
+
+[**Lunar Distance Validation**](../../.github/workflows/lunar-validation.yml) runs Mondays at 11:15 UTC and on manual dispatch. It compares `lunar_position().distance` with live Horizons geometric ranges at 00:00 and 12:00 UT every day of the three years from [issue #145](https://github.com/FunKite/solunatus/issues/145). The Actions summary shows the peak absolute error, its epoch and the root-mean-square (RMS) error for each year.
+
+| Year | Samples | Peak limit | RMS limit |
+| --- | ---: | ---: | ---: |
+| 1950 | 730 | 10 km | 4 km |
+| 2027 | 730 | 10 km | 4 km |
+| 2090 | 730 | 20 km | 7 km |
+
+The limits allow headroom over the measured errors for these civil timestamps. In 2090 the assumed time offsets differ by about 110 seconds because Horizons holds the last known leap-second offset constant and Solunatus estimates UT1. This accounts for the wider limits. If that year fails, check the time assumptions against matched dynamical epochs before changing the limits.
+
+Run the [live test](../../tests/lunar_distance.rs) locally with network access. The `usno-validation` feature supplies the existing HTTP client. This test contacts only JPL.
+
+```bash
+cargo test --locked --no-default-features --features usno-validation \
+  --test lunar_distance -- --ignored --nocapture
+```
+
+Either limit can fail the check. An unavailable or incomplete reference series also fails the run, with a separate error in the log. Ordinary `cargo test` runs the offline examples and skips the live request.
+
 ### 4. Topocentric Correction
 
 For observer-specific calculations, the geocentric position is corrected for:
